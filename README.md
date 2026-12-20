@@ -4,7 +4,7 @@ Osearch adds web research and optional Tor routing to [Open WebUI](https://githu
 
 [**Download Fieldnote.exe for Windows x64**](https://github.com/Martonveghcode/Osearch/releases/latest/download/Fieldnote.exe) · [Releases](https://github.com/Martonveghcode/Osearch/releases) · [MIT license](LICENSE)
 
-![Open WebUI chat showing a live search and a citation to NASA Science](docs/research.png)
+![Open WebUI in dark mode showing Qwen’s web searches, page fetches and cited response about Library Genesis mirrors](docs/research.png)
 
 ## What you need
 
