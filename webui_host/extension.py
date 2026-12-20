@@ -33,7 +33,7 @@ def apply_model(name):
 
 async def profile(request, user, db, name):
     async with setup_lock:
-        created = False
+        changed = False
         for tid, title, desc, source in [
             (
                 "public_research",
@@ -53,8 +53,9 @@ async def profile(request, user, db, name):
                     id=tid, name=title, content=source, meta=dict(description=desc)
                 )
                 await create_new_tools(request, form, user, db)
-                created = True
-        if await Models.get_model_by_id(name, db=db) is None:
+                changed = True
+        model = await Models.get_model_by_id(name, db=db)
+        if model is None:
             form = ModelForm(
                 id=name,
                 name="Research · Auto" if name == "fieldnote-auto" else name,
@@ -66,8 +67,14 @@ async def profile(request, user, db, name):
                 ),
             )
             await Models.insert_new_model(form, user.id, db=db)
-            created = True
-        return created
+            changed = True
+        elif profiles.has_legacy_description(model.meta.model_dump()):
+            form = ModelForm.model_validate(model.model_dump(exclude={"access_grants"}))
+            form.meta.description = None
+            form.commit_message = "Remove the old hardware description"
+            await Models.update_model_by_id(name, form, db=db, user_id=user.id)
+            changed = True
+        return changed
 
 
 @router.get("/fieldnote/health")
@@ -111,19 +118,21 @@ async def research(
     ):
         return {"error": "Open Research settings from Open WebUI."}
     if action == "quit":
-        STOP.set()
-        return {"ok": True}
+        try:
+            return await asyncio.to_thread(bridge, "shutdown", {})
+        finally:
+            STOP.set()
     if action not in ("settings", "models", "save", "install"):
         return {"error": "Unknown action"}
     data = await request.json()
     result = await asyncio.to_thread(bridge, action, data)
     if "error" not in result and action in ("settings", "save"):
         name = result["model"] or "fieldnote-auto"
-        created = await profile(request, user, db, name)
-        if created or name != Config.DEFAULTS["ui.default_models"]:
+        changed = await profile(request, user, db, name)
+        if changed or name != Config.DEFAULTS["ui.default_models"]:
             apply_model(name)
             await clear_models_cache(request)
-            result["refresh"] = created
+            result["refresh"] = changed
     return result
 
 

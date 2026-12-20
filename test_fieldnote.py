@@ -6,11 +6,74 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import app
 import models
 import reader
+from webui_host import profiles
+
+
+class ShutdownTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(models, "closing", threading.Event()))
+        self.enterContext(patch.object(models, "used_models", set()))
+        self.enterContext(patch.object(models, "started_server", False))
+        self.config = dict(provider="LM Studio", base=models.DEFAULT, model="selected")
+        self.enterContext(patch.object(models, "load", return_value=self.config))
+        self.cli = self.enterContext(patch.object(models, "lms"))
+        self.server = json.dumps(dict(running=True, port=1234))
+
+    def test_idle_only(self):
+        other = dict(identifier="other", status="idle")
+        rows = [other, dict(identifier="selected", status="idle")]
+        self.cli.side_effect = [self.server, json.dumps(rows), "", json.dumps([other])]
+        self.assertFalse(models.unload())
+        self.cli.assert_any_call("unload", "selected")
+        self.assertNotIn(call("unload", "other"), self.cli.call_args_list)
+        self.assertNotIn(call("server", "stop"), self.cli.call_args_list)
+        self.assertTrue(models.closing.is_set())
+
+    def test_auto_and_managed_server(self):
+        self.config["model"] = ""
+        models.used_models.add((1234, "auto-selected"))
+        models.started_server = True
+        rows = [dict(identifier="auto-selected", status="idle")]
+        self.cli.side_effect = [self.server, json.dumps(rows), "", "[]", ""]
+        self.assertFalse(models.unload())
+        self.cli.assert_any_call("unload", "auto-selected")
+        self.cli.assert_called_with("server", "stop")
+
+    def test_busy_or_queued_models_stay_loaded(self):
+        models.used_models.add((1234, "queued"))
+        rows = json.dumps(
+            [
+                dict(identifier="selected", status="generating"),
+                dict(identifier="queued", status="idle", queued=1),
+            ]
+        )
+        self.cli.side_effect = [self.server, rows, rows]
+        with patch.object(models.time, "monotonic", side_effect=[0, 7]):
+            self.assertIn("busy", models.unload())
+        self.assertFalse(any(c.args[0] == "unload" for c in self.cli.call_args_list))
+
+    def test_external_servers_untouched(self):
+        for provider in ("API", "llama.cpp"):
+            self.config["provider"] = provider
+            self.assertFalse(models.unload())
+        self.cli.assert_not_called()
+
+    def test_only_old_installer_description_matches(self):
+        original = "Q3_K_M on the RX 7800 XT. Web research and Tor research are separate read-only tools."
+        meta = dict(description=original, toolIds=profiles.ids)
+        self.assertTrue(profiles.has_legacy_description(meta))
+        self.assertFalse(profiles.has_legacy_description(meta | dict(toolIds=[])))
+        self.assertFalse(
+            profiles.has_legacy_description(
+                meta | dict(description=original + " My changes")
+            )
+        )
+        self.assertFalse(profiles.has_legacy_description(meta | dict(description=None)))
 
 
 class FakeProvider(BaseHTTPRequestHandler):

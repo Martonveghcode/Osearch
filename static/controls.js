@@ -52,7 +52,7 @@
     <small id="hint"></small>
     <div id="setup" class="row"><small>One-time direct download from the Tor Project (23 MB).</small><button type="button" id="install">Set up Tor</button></div>
     <div role="status" id="status"></div>
-    <footer><button type="button" id="quit">Stop server</button><button id="save">Save settings</button></footer>
+    <footer><button type="button" id="quit">Shut down</button><button id="save">Save settings</button></footer>
   </form></dialog>`;
   const dialog = root.querySelector("dialog");
   const button = document.createElement("button");
@@ -66,6 +66,15 @@
     "font-size:12px;white-space:nowrap;cursor:pointer;padding:4px 7px";
   button.innerHTML =
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.5"/><path d="M2 12h20M12 2.5q-9 9.5 0 19 9-9.5 0-19"/></svg><span>Research</span>';
+  const power = document.createElement("button");
+  power.type = "button";
+  power.id = "fieldnote-shutdown";
+  power.title = "Shut down and unload local model";
+  power.setAttribute("aria-label", "Shut down Fieldnote");
+  power.className = button.className;
+  power.style.cssText = "padding:5px;cursor:pointer;flex-shrink:0";
+  power.innerHTML =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v10M6.3 5.6a9 9 0 1 0 11.4 0"/></svg>';
   let config,
     provider,
     initializing = false;
@@ -171,13 +180,44 @@
       hint();
       status("Tor is ready.");
     });
-  $("quit").onclick = () =>
-    action("quit", async () => {
-      if (!confirm("Stop Open WebUI and research services?")) return;
-      await api("quit");
-      dialog.close();
-      document.body.textContent = "Server stopped. You can close this tab.";
-    });
+  power.onclick = $("quit").onclick = async () => {
+    if (
+      power.disabled ||
+      !confirm(
+        "Shut down Fieldnote? This stops Open WebUI and Tor and unloads idle local LM Studio models used by this session. Unsaved temporary chats will close. External servers stay running.",
+      )
+    )
+      return;
+    power.disabled = $("quit").disabled = true;
+    dialog.close();
+    const notice = document.createElement("dialog");
+    notice.style.cssText =
+      "padding:24px;border:0;border-radius:16px;max-width:min(420px,90vw);font:15px/1.5 system-ui;color:CanvasText;background:Canvas";
+    document.body.append(notice);
+    notice.textContent =
+      "Shutting down research services and releasing the model…";
+    notice.showModal();
+    try {
+      const { warning } = await api("quit");
+      clearInterval(timer);
+      document.title = "Fieldnote · Shut down";
+      notice.close();
+      document.body.replaceChildren(notice);
+      notice.textContent = [
+        "Fieldnote is shutting down.",
+        warning,
+        "You can close this tab.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      notice.showModal();
+      if (!warning) window.close();
+    } catch (e) {
+      notice.textContent = "Could not confirm shutdown. " + e.message;
+      power.disabled = $("quit").disabled = false;
+      notice.addEventListener("close", () => notice.remove(), { once: true });
+    }
+  };
   root.querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     action("save", async () => {
@@ -230,9 +270,10 @@
     const chat = document.getElementById("chat-input");
     if (!chat) {
       button.remove();
+      power.remove();
       return;
     }
-    if (button.isConnected || initializing) return;
+    if ((button.isConnected && power.isConnected) || initializing) return;
     const target =
       document.getElementById("temporary-chat-button")?.parentElement ||
       document.getElementById("input-menu-button");
@@ -247,7 +288,7 @@
         }
       }
       label();
-      target.before(button);
+      target.before(button, power);
     } catch {
       /* Signed-out and non-admin sessions retain the stock UI. */
     } finally {
@@ -255,7 +296,7 @@
     }
   }
   document.body.append(host);
-  setInterval(attach, 700);
+  const timer = setInterval(attach, 700);
   attach();
   window.addEventListener("resize", () => {
     if (config) label();

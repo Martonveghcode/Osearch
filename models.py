@@ -5,6 +5,7 @@ import json
 import re
 import subprocess as sp
 import threading
+import time
 import urllib.parse as u
 from pathlib import Path
 
@@ -18,6 +19,88 @@ CONFIG = HOME / "settings.json"
 LOCAL = ("127.0.0.1", "localhost", "::1")
 HTTP = urllib3.PoolManager(ca_certs=certifi.where())
 lock = threading.Lock()
+LMS = Path.home() / ".lmstudio/bin/lms.exe"
+started_server = False
+used_models = set()
+closing = threading.Event()
+
+
+def lms(*args):
+    result = sp.run(
+        [LMS, *args],
+        stdin=sp.DEVNULL,
+        capture_output=True,
+        creationflags=sp.CREATE_NO_WINDOW,
+        timeout=30,
+        check=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return result.stdout
+
+
+def local_port(config):
+    url = u.urlsplit(config["base"])
+    if config["provider"] == "LM Studio" and url.hostname in LOCAL:
+        return url.port or (443 if url.scheme == "https" else 80)
+
+
+def unload():
+    """Release only selected or used local LM Studio instances, never all models."""
+    closing.set()
+    with lock:
+        targets = used_models.copy()
+        config = load()
+        port = local_port(config)
+        if port and config["model"]:
+            targets.add((port, config["model"]))
+    if not targets and not started_server:
+        return ""
+    try:
+        server = json.loads(lms("server", "status", "--json"))
+        if not server.get("running"):
+            return "LM Studio server is offline. Model unload could not be verified."
+        port = server["port"]
+        names = {name for p, name in targets if p == port}
+        if targets and not names:
+            return "LM Studio is listening on another port. Models left loaded."
+
+        def loaded():
+            return json.loads(lms("ps", "--json"))
+
+        running = loaded()
+        deadline = time.monotonic() + 6
+        while (
+            any(
+                item["identifier"] in names
+                and (item.get("status") != "idle" or item.get("queued"))
+                for item in running
+            )
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.5)
+            running = loaded()
+        for item in running:
+            name = item["identifier"]
+            if (
+                name in names
+                and not name.startswith("-")
+                and item.get("status") == "idle"
+                and not item.get("queued")
+            ):
+                lms("unload", name)
+        remaining = loaded()
+        if any(item["identifier"] in names for item in remaining):
+            return "A busy or unavailable model could not be unloaded."
+        if started_server and port == 1234 and not remaining:
+            lms("server", "stop")
+        if len(names) != len(targets):
+            return "Models on other LM Studio ports were left alone."
+        return ""
+    except (OSError, sp.SubprocessError, ValueError, KeyError, TypeError):
+        return (
+            "LM Studio cleanup could not be verified. Check loaded models in LM Studio."
+        )
 
 
 def load():
@@ -91,6 +174,13 @@ def configure(data, save=False):
 
 
 def request(c, path, payload=None):
+    global started_server
+    with lock:
+        if closing.is_set():
+            raise ValueError("Fieldnote is shutting down.")
+        port = local_port(c)
+        if port and payload and payload.get("model"):
+            used_models.add((port, payload["model"]))
     headers = {"Content-Type": "application/json"}
     if c["secret"]:
         key = win32crypt.CryptUnprotectData(
@@ -113,17 +203,14 @@ def request(c, path, payload=None):
     try:
         r = send()
     except urllib3.exceptions.NewConnectionError:
-        lms = Path.home() / ".lmstudio/bin/lms.exe"
-        if c["provider"] != "LM Studio" or c["base"] != DEFAULT or not lms.exists():
+        if c["provider"] != "LM Studio" or c["base"] != DEFAULT or not LMS.exists():
             raise
-        sp.run(
-            [lms, "server", "start", "--bind", "127.0.0.1", "--port", "1234"],
-            stdin=sp.DEVNULL,
-            stdout=sp.DEVNULL,
-            stderr=sp.DEVNULL,
-            creationflags=sp.CREATE_NO_WINDOW,
-            timeout=60,
-        )
+        with lock:
+            if closing.is_set():
+                raise ValueError("Fieldnote is shutting down.")
+            if not json.loads(lms("server", "status", "--json")).get("running"):
+                lms("server", "start", "--bind", "127.0.0.1", "--port", "1234")
+                started_server = True
         r = send()
     if r.status in (400, 422) and payload and "reasoning_effort" in payload:
         r.close()

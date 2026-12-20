@@ -13,7 +13,9 @@ Fieldnote adds web research and optional Tor routing to [Open WebUI](https://git
 3. Pick your provider, enter its API base URL and use **Find models** or type a model ID. Choose the research route and select **Save settings**. Supply your own model or API account. Use a model with native tool calling for research.
 4. Ask a question such as *Search the web for why auroras have different colors. Read one NASA source and cite it.* Expand the tool activity to inspect the search and page reads.
 
-Use **Research → Stop server** to exit. Closing the tab leaves the server running. Reopen it with the same executable. Your model server runs independently.
+Click the **power button beside Research** or choose **Research → Shut down**. After confirmation, Fieldnote stops Open WebUI, the reader and its Tor process. It tries to close the tab. If your browser keeps it open, you can close it manually. Closing the tab alone leaves the server running.
+
+On Windows, Fieldnote uses the LM Studio CLI to unload the selected local model and idle models used during the session. Busy or queued models stay loaded. Fieldnote stops the local LM Studio server only if it started that server and no models remain. LM Studio itself, independently launched llama.cpp servers and remote APIs stay running.
 
 ## Connect a model
 

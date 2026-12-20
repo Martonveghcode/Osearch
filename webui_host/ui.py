@@ -184,6 +184,7 @@ server = uvicorn.Server(
         proxy_headers=False,
         loop="asyncio",
         access_log=False,
+        timeout_graceful_shutdown=5,
         log_level="warning",
     )
 )

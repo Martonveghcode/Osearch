@@ -246,6 +246,12 @@ class Bridge(BaseHTTPRequestHandler):
             if not 0 < size <= 40 * 1024 * 1024:
                 return self.send_error(413)
             data = json.loads(self.rfile.read(size))
+            if models.closing.is_set():
+                return self.send_data({"error": "Shutting down."}, 503)
+            if self.path == "/shutdown":
+                warning = models.unload()
+                private.stop()
+                return self.send_data({"ok": True, "warning": warning})
             if self.path == "/v1/chat/completions":
                 with complete(data) as response:
                     self.send_data(
