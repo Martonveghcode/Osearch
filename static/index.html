@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fieldnote • AI Research</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="#"
+        ><img src="/mark.svg" width="36" alt="" />Fieldnote</a
+      >
+      <button id="new" data-icon="plus">New research</button>
+      <div class="label">This session</div>
+      <div id="recent"></div>
+      <svg id="map" aria-hidden="true" viewBox="0 0 240 190"></svg>
+      <div class="foot">
+        <a href="#settings" data-icon="settings">Settings</a
+        ><button
+          id="quit"
+          title="Quit Fieldnote"
+          aria-label="Quit Fieldnote"
+          data-icon="power"
+        ></button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button
+          id="menu"
+          aria-label="Toggle navigation"
+          data-icon="menu"
+        ></button>
+        <div id="crumb">Research</div>
+        <a id="provider" href="#settings"></a>
+      </header>
+      <section id="research">
+        <div id="welcome">
+          <svg
+            viewBox="0 0 220 76"
+            width="185"
+            fill="none"
+            stroke="#525349"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="130" cy="33" r="24" fill="#e36b3c" stroke="none" />
+            <path
+              d="M4 63 48 41 59 45 93 15 110 33 120 31 146 50 165 38 216 63"
+              fill="#fdfcf9"
+            />
+            <path
+              d="m41 61 24-13 9-10 16-11-8 15 6-2-12 15m16-35 5 14 9 9 5-2 15 11m-35-6-3 9m26-17 5 2 17 13m-1 6 32-16-9 10 5 1-10 8M15 66h184M56 71h81"
+            />
+          </svg>
+          <h1>What are you curious about?</h1>
+          <p>Ask a question or paste a link to explore a source.</p>
+        </div>
+        <div id="turns"></div>
+        <div id="dock">
+          <form id="composer">
+            <textarea
+              id="query"
+              rows="2"
+              placeholder="Ask a research question…"
+              aria-label="Question"
+              required
+            ></textarea>
+            <div class="bar">
+              <div class="mode">
+                <span id="modeIcon"></span
+                ><select id="mode" aria-label="Search mode"></select>
+              </div>
+              <span id="hint"></span
+              ><button
+                id="send"
+                class="primary"
+                data-icon="up"
+                aria-label="Send"
+              ></button>
+            </div>
+          </form>
+          <div id="examples"></div>
+        </div>
+      </section>
+      <section id="settings" hidden>
+        <a href="#" data-icon="back">Back to research</a>
+        <h1>Settings</h1>
+        <form id="preferences">
+          <fieldset>
+            <legend>Model connection</legend>
+            <div id="providers"></div>
+            <label
+              >API base URL<input
+                type="url"
+                required
+                id="base"
+                placeholder="https://your-provider.example/v1"
+            /></label>
+            <label
+              >API key <small>Optional</small
+              ><input
+                type="password"
+                id="key"
+                autocomplete="off"
+                placeholder="Stored with Windows account encryption"
+            /></label>
+            <label id="clearBox" hidden
+              ><input type="checkbox" id="clear" /> Remove saved key</label
+            >
+            <label for="model">Model ID</label>
+            <div class="row">
+              <input
+                id="model"
+                list="models"
+                placeholder="Auto • first chat model"
+              /><datalist id="models"></datalist
+              ><button type="button" id="discover" data-icon="refresh">
+                Find models
+              </button>
+            </div>
+            <small id="found"
+              >Enter any model ID or discover models from your server.</small
+            >
+          </fieldset>
+          <fieldset>
+            <legend>Search</legend>
+            <label>Default mode<select id="route"></select></label>
+            <small
+              >Direct sends your question to public search engines. Tor routes
+              searches and page reads over Tor. Onion uses Ahmia. Both private
+              modes require a loopback model server. Chat skips search.</small
+            >
+            <div class="row" id="setup">
+              <small
+                >One-time direct download from the Tor Project (23 MB).</small
+              ><button type="button" id="install">Set up Tor</button>
+            </div>
+          </fieldset>
+          <div class="bar">
+            <span id="message" role="status"></span
+            ><button class="primary" id="save">Save settings</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
