@@ -275,17 +275,24 @@ def through_onion(fetch):
         time.sleep(0.5)
 
 
-def page(url, onion):
+def page(url, onion, offset):
     if onion:
         url, body, mime = through_onion(
             lambda deadline: request(url, True, deadline=deadline)
         )
     else:
         url, body, mime = request(url)
+    links = []
     if mime == "text/plain":
+        title = u.urlsplit(url).hostname
         content = clean(body.decode("utf-8", "replace"), 150000)
     else:
         doc = BeautifulSoup(body, "html.parser")
+        title = (
+            clean(doc.title.get_text(" ", strip=True), 170)
+            if doc.title
+            else u.urlsplit(url).hostname
+        )
         main = doc.find("article") or doc.find("main") or doc.body or doc
         for tag in main.select(
             "script,style,svg,noscript,form,iframe,canvas,object,embed,template,nav,footer,aside,[hidden],[aria-hidden=true]"
@@ -299,8 +306,27 @@ def page(url, onion):
             ):
                 tag.decompose()
 
+        seen = {url}
+        for a in main.select("a[href]")[:180]:
+            try:
+                link = valid(u.urljoin(url, a["href"]), onion).geturl()
+                label = clean(a.get_text(" ", strip=True), 70)
+                if label and link not in seen and len(link) < 270:
+                    links.append([label, link])
+                    seen.add(link)
+                if len(links) >= 8:
+                    break
+            except Exception:
+                continue
         content = clean(main.get_text(" ", strip=True), 150000)
-    return content[:2500]
+    offset = min(150000, max(0, int(offset)))
+    return dict(
+        title=title,
+        url=url,
+        text=content[offset : offset + 5600],
+        links=links,
+        next_offset=offset + 5600 if offset + 5600 < len(content) else None,
+    )
 
 
 def no_matches(engine):
@@ -581,51 +607,31 @@ def web(query):
     return hits
 
 
-def lookup(query, onion, emit):
-    if query.startswith(("http://", "https://")):
-        parsed = valid(query, onion)
-        hits = [
-            dict(title=parsed.hostname, link=parsed.geturl(), snippet="", engine="URL")
-        ]
-    else:
-        if not onion and re.search(
-            r"(?i)\.onion|[a-z2-7]{56}", u.unquote_plus(u.unquote_plus(query))
-        ):
-            raise Blocked("Choose Onion for .onion addresses.")
-        if re.search(
-            r"(?i)\b(?:sk-|ghp_|AKIA)[a-z0-9_-]{10,}|(?:password|api[_-]?key|token)\s*[:=]",
-            query,
-        ):
-            raise Blocked("Remove credentials from your query.")
-        hits = ahmia(query, 5) if onion else web(query)
-    if isinstance(hits, dict):
-        raise Blocked(hits.get("error") or "No results. Try another query.")
-    if not hits:
-        raise Blocked("No usable results. Try fewer keywords or a public article URL.")
-    emit({"sources": hits})
-    pool = ThreadPoolExecutor(3)
-    jobs = {pool.submit(page, h["link"], onion): h for h in hits[:3]}
-    ready, _ = wait(
-        jobs,
-        timeout=(45 if onion else 12) if TOR_PORTS else (5 if len(hits) == 1 else 1.25),
-    )
-    error = "Could not read the page. Try another source."
-    for job in ready:
-        try:
-            jobs[job]["text"] = job.result()
-        except Exception as exc:
-            error = (
-                str(exc)
-                if isinstance(exc, Blocked)
-                else f"Page request failed ({type(exc).__name__})."
-            )
-    pool.shutdown(wait=False, cancel_futures=True)
-    if not any(h.get("text") or h["snippet"] for h in hits):
-        raise Blocked(error)
-    return hits
+def execute(job):
+    op = job["op"]
+    if op in ("onion", "web"):
+        return page(job["url"], op == "onion", job.get("offset", 0))
+    if op not in ("search", "ahmia"):
+        raise Blocked("Unknown operation.")
+    query = clean(job["query"], 250)
+    if not query or len(query) > 200:
+        raise Blocked("Use a shorter public query.")
+    decoded = u.unquote_plus(u.unquote_plus(query))
+    if op == "search" and re.search(r"(?i)\.onion|[a-z2-7]{56}", decoded):
+        raise Blocked("Use Tor research for onion sites.")
+    if re.search(
+        r"(?i)\b(?:sk-|ghp_|AKIA)[a-z0-9_-]{10,}|(?:password|api[_-]?key|token)\s*[:=]",
+        decoded,
+    ):
+        raise Blocked("Remove credentials from your query.")
+    count = max(1, min(6, int(job.get("count") or 5)))
+    if op == "ahmia":
+        return ahmia(query, count)
+    hits = web(query)
+    return hits[:count] if hits else no_matches("Search engines")
 
 
-def isolated(pipe, ports, query, onion):
+def isolated(pipe, ports, job):
     global TOR_PORTS
     TOR_PORTS = ports
     ALLOWED.update(("127.0.0.1", p) for p in ports)
@@ -659,7 +665,7 @@ def isolated(pipe, ports, query, onion):
 
     sys.addaudithook(limit)
     try:
-        pipe.send({"done": lookup(query, onion, pipe.send)})
+        pipe.send({"done": execute(job)})
     except Blocked as e:
         pipe.send({"error": str(e)})
     except Exception:

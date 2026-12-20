@@ -59,13 +59,13 @@ class AppTests(unittest.TestCase):
                     self.assertNotIn("secret", models.public(c))
                     self.assertNotIn("test-value", models.CONFIG.read_text())
                     self.assertEqual(models.discover(c), ["custom-chat"])
-                    events = []
-                    with (
-                        patch.object(models, "discover", side_effect=AssertionError),
-                        patch.object(reader, "lookup", side_effect=AssertionError),
-                    ):
-                        app.run(dict(route="chat", query="hello"), events.append)
-                    self.assertIn({"token": "Hello"}, events)
+                    with patch.object(models, "discover", side_effect=AssertionError):
+                        with app.complete(
+                            dict(model="my-own-id", messages=[], stream=True)
+                        ) as response:
+                            self.assertIn(b"Hello", response.read())
+                    with self.assertRaises(ValueError):
+                        app.read(dict(op="search", query="offline"))
                     self.assertEqual(server.auth, "Bearer test-value")
                     self.assertEqual(server.body["model"], "my-own-id")
                     self.assertEqual(
@@ -84,10 +84,15 @@ class AppTests(unittest.TestCase):
                 models.check_route(dict(base="https://example.org/v1"), route)
             with (
                 patch.object(app.private, "search", side_effect=ValueError("offline")),
-                patch.object(reader, "lookup", side_effect=AssertionError),
+                patch.object(reader, "execute", side_effect=AssertionError),
+                patch.object(
+                    models, "load", return_value=dict(route=route, base=models.DEFAULT)
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "offline"):
-                    app.run(dict(route=route, query="news"), lambda e: None)
+                    app.read(
+                        dict(op="search" if route == "tor" else "ahmia", query="news")
+                    )
         for url in [
             "file:///x",
             "http://localhost/",
@@ -102,7 +107,7 @@ class AppTests(unittest.TestCase):
         with self.assertRaises(reader.Blocked):
             reader.valid("https://example.com/", True)
         with self.assertRaises(reader.Blocked):
-            reader.lookup("test%2eonion", False, lambda e: None)
+            reader.execute(dict(op="search", query="test%2eonion"))
 
     def test_direct_does_not_start_tor(self):
         def fake(name, query):
@@ -119,14 +124,11 @@ class AppTests(unittest.TestCase):
 
         with (
             patch.object(reader, "engine", fake),
-            patch.object(reader, "page", return_value="Test article"),
             patch.object(app.private, "start", side_effect=AssertionError),
-            patch.object(models, "answer") as answer,
         ):
-            app.run(dict(route="direct", query="solar wind"), lambda e: None)
-            hits = answer.call_args.args[2]
+            hits = app.read(dict(op="search", query="solar wind"))
             self.assertEqual(len(hits), 1)
-            self.assertEqual(hits[0]["text"], "Test article")
+            self.assertEqual(hits[0]["title"], "Solar wind")
 
     def test_no_private_destinations(self):
         with patch.object(

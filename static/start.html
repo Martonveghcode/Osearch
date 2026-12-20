@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8" /><title>Starting Open WebUI</title>
+<style>
+  html {
+    color-scheme: light dark;
+  }
+  body {
+    display: grid;
+    place-content: center;
+    height: 90vh;
+    text-align: center;
+    font: 16px system-ui;
+  }
+  progress {
+    margin: auto;
+    accent-color: currentColor;
+  }
+  p {
+    opacity: 0.7;
+  }
+</style>
+<h2>Opening Open WebUI</h2>
+<progress></progress>
+<p>Starting…</p>
+<script>
+  async function check() {
+    try {
+      const { status } = await (await fetch("/health")).json();
+      if (status === "ready") {
+        location.replace("http://127.0.0.1:3000/");
+        return;
+      }
+      document.querySelector("p").textContent = status;
+      setTimeout(check, 600);
+    } catch {
+      document.querySelector("p").textContent =
+        "Launcher stopped. Reopen Fieldnote to retry.";
+    }
+  }
+  check();
+</script>

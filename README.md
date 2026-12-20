@@ -1,20 +1,19 @@
 # Fieldnote
 
-A Windows research assistant that opens in your browser. Ask a question, see sources arrive, and follow the citations as your model writes. Switch between direct web search, Tor, onion services, and plain chat in the same tab.
+Fieldnote adds web research and optional Tor routing to [Open WebUI](https://github.com/open-webui/open-webui) on Windows. The original Open WebUI chat, model selector, sidebar and source viewer stay in place. A **Research** button opens connection and search settings in the same tab.
 
 [**Download Fieldnote.exe for Windows x64**](https://github.com/Martonveghcode/Fieldnote/releases/latest/download/Fieldnote.exe) · [Releases](https://github.com/Martonveghcode/Fieldnote/releases) · [MIT license](LICENSE)
 
-![Fieldnote answering a live research question with a local LM Studio model and numbered sources](docs/research.png)
+![Open WebUI chat showing a live search and a citation to NASA Science](docs/research.png)
 
-## Start in one click
+## Get started
 
-1. Download and run `Fieldnote.exe`. The app opens [127.0.0.1:18768](http://127.0.0.1:18768) in your default browser. The release is unsigned.
-2. Open **Settings**. Choose a provider and enter the API base URL. Use **Find models** or type an ID directly. Save your settings.
-3. Pick a mode under the question box. Ask a question or paste a single article URL. Hover over a source to see whether Fieldnote read the page or used a search snippet. Select a citation to focus its source.
+1. Download and double-click `Fieldnote.exe` on Windows x64. This release is unsigned. The launcher opens a startup page and then [Open WebUI](http://127.0.0.1:3000). A fresh installation needs internet access and several GB of free space. The bundled uv installer downloads Python 3.11, Open WebUI 0.14.0 and its dependencies once.
+2. Create the first local administrator account, or sign in to your existing workspace. Open **Research · Direct** in the chat toolbar. During a conversation it appears next to the **+** button in the composer. On narrow screens look for the globe icon.
+3. Pick your provider, enter its API base URL and use **Find models** or type a model ID. Choose the research route and select **Save settings**. Supply your own model or API account. Use a model with native tool calling for research.
+4. Ask a question such as *Search the web for why auroras have different colors. Read one NASA source and cite it.* Expand the tool activity to inspect the search and page reads.
 
-The executable includes the interface, search reader, Python runtime and model client. Supply your own model server or API account. There is no separate settings program, Open WebUI installation, Docker service or SearXNG server to maintain.
-
-Closing the tab clears its session. Launch the executable again to reopen the interface. Use the power button beside Settings to stop the server and its Tor process. The model server runs independently.
+Use **Research → Stop server** to exit. Closing the tab leaves the server running. Reopen it with the same executable. Your model server runs independently.
 
 ## Connect a model
 
@@ -29,7 +28,7 @@ Fieldnote calls `POST /chat/completions`. It uses `GET /models` only for discove
 <details>
 <summary>See the connection and routing controls</summary>
 
-![Fieldnote browser settings](docs/settings.png)
+![Research settings inside Open WebUI](docs/settings.png)
 
 </details>
 
@@ -37,20 +36,22 @@ Fieldnote calls `POST /chat/completions`. It uses `GET /models` only for discove
 
 | Mode | Retrieval | Model |
 | --- | --- | --- |
-| Direct (default) | Queries DuckDuckGo, Mwmbl and English Wikipedia concurrently. Sites see your IP. A pasted URL goes straight to the reader. | Local or remote |
-| Tor | Public search and page requests use Tor with remote DNS. | Loopback only |
-| Onion | Searches Ahmia or reads a v3 onion URL through a separate Tor SOCKS port. | Loopback only |
-| Chat | No web retrieval. | Local or remote |
+| Direct (default) | Searches DuckDuckGo, Mwmbl and English Wikipedia in parallel. Public sites see your IP. Onion tools still require Tor and a local model. | Local or remote for the public web |
+| Tor | Public searches and page reads use Tor with remote DNS. | Loopback only |
+| Onion only | Searches Ahmia or reads v3 onion URLs over Tor. Blocks ordinary web research. | Loopback only |
+| Off | Blocks the research tools. | Local or remote |
 
-**Set up Tor** in Settings downloads the Windows Tor Expert Bundle directly from the Tor Project once and checks its SHA-256 before extraction. No search terms accompany this download. Tor starts only for a private request. Private searches never retry over Direct. Source buttons in those modes copy URLs for Tor Browser so the default browser does not open them directly.
+**Set up Tor** downloads the Windows Tor Expert Bundle directly from the Tor Project and checks its SHA-256 before extraction. No search terms accompany this download. Tor starts on the first private request. Failed private searches never retry over Direct.
 
-The selected model receives your question, relevant excerpts and up to three recent turns from the same mode and connection. A local server can still log or forward requests. Tor covers retrieval only. This app does not anonymize the browser, the model server or other computer traffic. Keep private information out of web searches.
+Tor covers the reader's requests. It does not cover browser navigation, links you open yourself, or model traffic. Use Tor Browser to visit a private source. Open WebUI can send conversation history, attachments and retrieved content to the selected model. Start a new chat before changing to a remote provider. A local model server can also log or forward requests.
 
-Settings live in `%LOCALAPPDATA%\Fieldnote\settings.json`. Saved API keys use Windows DPAPI for the current account and are cleared when you change provider or endpoint. Conversations stay in tab memory. Other programs under the same Windows account are part of the trust boundary.
+## Storage and compatibility
 
-## How it works
-
-The reader ranks and deduplicates results, displays up to five domains and reads up to three pages in parallel. Direct mode gives these parallel reads 1.25 seconds for a multi-result search, then uses available snippets for slower sites. The reader accepts HTML and plain text, validates redirect destinations and skips scripts. Some sites block automated requests, particularly from Tor exits. Search availability varies and model citations can be wrong. Check important claims against the sources.
+- Provider settings live in `%LOCALAPPDATA%\Fieldnote\settings.json`. Windows DPAPI protects saved keys for the current Windows account. Changing provider or endpoint clears the saved key.
+- Fresh installations keep the runtime, logs and Open WebUI database in `%LOCALAPPDATA%\Fieldnote\OpenWebUI`. Standard chats are stored by Open WebUI. Use Temporary Chat for unsaved conversations.
+- The launcher also recognizes the original AI Research installation layout with `webui\Scripts\python.exe`, `config\webui.key`, `security-patches` and `data\webui\webui.db` in the same root. Keep the executable in that installation or its `Fieldnote\outputs` subfolder to reuse the workspace. `FIELDNOTE_ROOT` can specify this root explicitly. Back up your workspace before changing versions.
+- The managed provider settings apply at runtime. Existing model profiles and research tools are retained. The app creates missing profiles on the first admin visit. File indexing uses the original local LM Studio embedding endpoint and needs `text-embedding-nomic-embed-text-v1.5` if you use it.
+- Ports `3000` and `18765` must be available on loopback. If startup fails, check `logs\fieldnote.log` under the installation root. Sites may block automated searches or Tor exits. Verify important claims using the cited sources.
 
 ## Build and modify
 
@@ -71,10 +72,11 @@ Quit the app, then build the single-file distribution.
 
 The build writes `outputs\Fieldnote.exe`. Pass `--no-browser` for local testing. The tests use a mock model server and require no live credentials.
 
-- [app.py](app.py) serves the loopback interface and streams newline-delimited JSON.
-- [models.py](models.py) handles provider settings, model discovery and streamed answers.
-- [reader.py](reader.py) contains search adapters, ranking and bounded text extraction.
+- [app.py](app.py) launches Open WebUI and serves its private search and model adapters.
+- [webui_host/](webui_host/) integrates Open WebUI with the research tools and settings endpoints. [runtime.txt](webui_host/runtime.txt) pins the separate Python 3.11 environment.
+- [models.py](models.py) handles provider settings, model discovery and streamed responses.
+- [reader.py](reader.py) ranks results and extracts text from public HTML and plain-text pages.
 - [private.py](private.py) manages Tor and the isolated reader process.
-- [static/](static/) contains the browser interface, written in HTML, CSS and JavaScript.
+- [controls.js](static/controls.js) adds the Research dialog through Open WebUI's loader hook without modifying installed frontend files.
 
-Fieldnote is available under the [MIT license](LICENSE). Third-party software, models and services retain their own licenses and terms.
+Fieldnote's launcher and integration code are available under the [MIT license](LICENSE). [Open WebUI](https://github.com/open-webui/open-webui/blob/main/LICENSE) retains its own branding and license. The launcher includes [uv](https://github.com/astral-sh/uv) with its license files. Other software, models and services retain their respective licenses and terms.

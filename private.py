@@ -115,14 +115,13 @@ Log notice stdout
         return ports
 
 
-def search(query, onion, emit):
-    emit({"status": "Connecting to Tor"})
+def search(job):
+    onion = job["op"] in ("onion", "ahmia")
+
     socks = start()
-    emit({"status": "Searching Ahmia" if onion else "Searching through Tor"})
+
     recv, send = mp.Pipe(False)
-    worker = mp.Process(
-        target=reader.isolated, args=(send, socks, query, onion), daemon=True
-    )
+    worker = mp.Process(target=reader.isolated, args=(send, socks, job), daemon=True)
     worker.start()
     send.close()
     try:
@@ -133,7 +132,7 @@ def search(query, onion, emit):
                 return msg["done"]
             if "error" in msg:
                 raise ValueError(msg["error"] + " No direct fallback.")
-            emit(msg)
+            raise ValueError("Unexpected reader response.")
         raise ValueError("Tor timed out. No direct fallback.")
     finally:
         recv.close()
