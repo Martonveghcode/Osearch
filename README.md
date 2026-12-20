@@ -1,14 +1,25 @@
-# Fieldnote
+# Osearch
 
-Fieldnote adds web research and optional Tor routing to [Open WebUI](https://github.com/open-webui/open-webui) on Windows. The original Open WebUI chat, model selector, sidebar and source viewer stay in place. A **Research** button opens connection and search settings in the same tab.
+Osearch adds web research and optional Tor routing to [Open WebUI](https://github.com/open-webui/open-webui) on Windows. The original Open WebUI chat, model selector, sidebar and source viewer stay in place. A **Research** button opens connection and search settings in the same tab.
 
-[**Download Fieldnote.exe for Windows x64**](https://github.com/Martonveghcode/Fieldnote/releases/latest/download/Fieldnote.exe) · [Releases](https://github.com/Martonveghcode/Fieldnote/releases) · [MIT license](LICENSE)
+[**Download Fieldnote.exe for Windows x64**](https://github.com/Martonveghcode/Osearch/releases/latest/download/Fieldnote.exe) · [Releases](https://github.com/Martonveghcode/Osearch/releases) · [MIT license](LICENSE)
 
 ![Open WebUI chat showing a live search and a citation to NASA Science](docs/research.png)
 
+## What you need
+
+The Windows launcher is named **Fieldnote.exe**. Download just this file to get started. **No SearXNG, Docker or separate search server is required.** The built-in reader queries DuckDuckGo, Mwmbl and English Wikipedia in parallel.
+
+| Component | How you get it |
+| --- | --- |
+| Launcher, search reader, model connections, Research controls and uv installer | Included in the EXE |
+| Python 3.11, Open WebUI 0.14.0 and dependencies | Installed automatically on first launch. Allow several GB of disk space and an internet connection. |
+| Chat model | Connect your own LM Studio or llama.cpp server with a model, or enter an OpenAI-compatible API endpoint, model ID and credentials. |
+| Tor | Optional. Choose **Set up Tor** in Research settings to download it. Direct search works without Tor. |
+
 ## Get started
 
-1. Download and double-click `Fieldnote.exe` on Windows x64. This release is unsigned. The launcher opens a startup page and then [Open WebUI](http://127.0.0.1:3000). A fresh installation needs internet access and several GB of free space. The bundled uv installer downloads Python 3.11, Open WebUI 0.14.0 and its dependencies once.
+1. Download and double-click `Fieldnote.exe` on Windows x64. This release is unsigned. The launcher opens a startup page and then [Open WebUI](http://127.0.0.1:3000).
 2. Create the first local administrator account, or sign in to your existing workspace. Open **Research · Direct** in the chat toolbar. During a conversation it appears next to the **+** button in the composer. On narrow screens look for the globe icon.
 3. Pick your provider, enter its API base URL and use **Find models** or type a model ID. Choose the research route and select **Save settings**. Supply your own model or API account. Use a model with native tool calling for research.
 4. Ask a question such as *Search the web for why auroras have different colors. Read one NASA source and cite it.* Expand the tool activity to inspect the search and page reads.
