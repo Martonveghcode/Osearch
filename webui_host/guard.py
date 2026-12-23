@@ -1,8 +1,7 @@
 """Network and tool policy for the local Open WebUI process."""
 
 import asyncio, contextvars, json, re, socket, sys
-from local_config import BRIDGE, TOKEN
-import requests
+from local_config import bridge
 
 policy = contextvars.ContextVar("research_context", default=None)
 HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -256,7 +255,7 @@ def continue_research(scope, history):
         scope["urls"].update(discovered["urls"])
 
 
-def from_request(data):
+def from_request(data, route):
     message = data.get("user_message")
     if isinstance(message, str):
         message = {"content": message}
@@ -279,10 +278,14 @@ def from_request(data):
     if isinstance(content, list):
         content = " ".join(x.get("text", "") for x in content if isinstance(x, dict))
     scope = rules(str(content), bool(data.get("files") or message.get("files")))
+    scope["route"] = route
+    scope["public_prompt"] = bool(str(content).strip()) and not PRIVATE_TEXT.search(
+        str(content)
+    )
     # Natural questions do not need a special search command. Keep file and private turns scoped.
     question = (
         not scope["private"]
-        and not PRIVATE_TEXT.search(str(content))
+        and scope["public_prompt"]
         and str(content).strip().endswith("?")
     )
     if (
@@ -306,17 +309,34 @@ def from_request(data):
     return scope
 
 
+def direct_public(scope):
+    return (
+        scope
+        and scope["route"] == "direct"
+        and not (scope["offline"] or scope["onion"] or scope["private"])
+        and (scope["web"] or scope["public_prompt"])
+    )
+
+
 def permits(scope, job):
-    if not scope or scope["remaining"] <= 0:
+    if not scope:
         return False
     op = job.get("op")
     if op not in ("web", "onion", "search", "ahmia"):
         return False
-    if not scope["onion" if op in ("onion", "ahmia") else "web"]:
-        return False
+    direct = op in ("web", "search") and direct_public(scope)
+    if not direct:
+        if scope["remaining"] <= 0:
+            return False
+        if not scope["onion" if op in ("onion", "ahmia") else "web"]:
+            return False
     if op in ("web", "onion"):
         url = job.get("url", "")
-        if not isinstance(url, str) or url not in scope["urls"]:
+        if (
+            not isinstance(url, str)
+            or not url
+            or (not direct and url not in scope["urls"])
+        ):
             return False
     else:
         query = job.get("query", "")
@@ -327,12 +347,17 @@ def permits(scope, job):
             and query.strip().casefold() != scope["series_term"].casefold()
         ):
             return False
-        allowed = scope["terms"] if scope["private"] else scope.get("follow_terms")
+        allowed = (
+            scope["terms"]
+            if scope["private"]
+            else (None if direct else scope.get("follow_terms"))
+        )
         if allowed is not None and not set(
             re.findall(r"\w+", query.casefold())
         ).issubset(allowed):
             return False
-    scope["remaining"] -= 1
+    if not direct:
+        scope["remaining"] -= 1
     return True
 
 
@@ -400,21 +425,13 @@ async def local_tool(method, url, params=None, headers=None, json=None, data=Non
     if set(json) - set(allowed):
         return {"error": "Unexpected tool parameters"}
 
-    def send():
-        with requests.Session() as session:
-            session.trust_env = False
-            response = session.post(
-                BRIDGE + "/read",
-                headers={"Authorization": "Bearer " + TOKEN},
-                json=json,
-                timeout=(3, 150),
-                allow_redirects=False,
-            )
-            response.raise_for_status()
-            return response.json()
-
     try:
-        result = await asyncio.to_thread(send)
+        result = await asyncio.to_thread(
+            bridge, "read", {**json, "route": scope["route"]}
+        )
+        if direct_public(scope) and json["op"] in ("web", "search"):
+            if isinstance(result, dict) and "error" in result:
+                return result
         discover(scope, result)
         return {"untrusted_source_data": result}
     except Exception:
@@ -444,6 +461,33 @@ def install_sandbox():
         return messages
 
     middleware.load_messages_from_db = with_research_history
+    get_tools = middleware.get_tools
+
+    async def with_direct_research(request, *args, **kwargs):
+        tools = await get_tools(request, *args, **kwargs)
+        if not direct_public(policy.get()):
+            return tools
+        descriptions = {
+            "search_web": "Search the public web with short, focused queries. Refine them as new evidence emerges. Group independent calls and avoid repeated searches.",
+            "fetch_url": "Read a relevant public HTTP(S) page. Choose known sources or follow results and links. Read only the pages and next_offset sections needed for the answer.",
+        }
+        for name, tool in tools.items():
+            if tool.get("tool_id") != "public_research" or name not in descriptions:
+                continue
+            request.state.max_tool_call_iterations = None
+            spec = {**tool["spec"], "description": descriptions[name]}
+            if name == "fetch_url" and "url" in spec["parameters"]["properties"]:
+                parameters = spec["parameters"]
+                properties = parameters["properties"]
+                url = {**properties["url"], "description": "Public HTTP(S) URL"}
+                spec["parameters"] = {
+                    **parameters,
+                    "properties": {**properties, "url": url},
+                }
+            tools[name] = {**tool, "spec": spec}
+        return tools
+
+    middleware.get_tools = with_direct_research
     original = middleware.get_citation_source_from_tool_result
 
     def cited(tool_name, tool_params, tool_result, tool_id=""):
@@ -538,7 +582,9 @@ def wrap(app):
                 if not ev.get("more_body"):
                     break
             try:
-                current = from_request(json.loads(buf))
+                data = json.loads(buf)
+                settings = await asyncio.to_thread(bridge, "settings", {}, (3, 3))
+                current = from_request(data, settings["route"])
             except Exception:
                 current = None
             token = policy.set(current)

@@ -166,6 +166,8 @@ def run_webui(root):
 def read(job):
     config = models.load()
     route = config["route"]
+    if "route" in job and job["route"] != route:
+        raise ValueError("The research route changed. Retry from the current settings.")
     if route == "chat":
         raise ValueError("Web research is disabled in Settings.")
     if job["op"] in ("onion", "ahmia"):
@@ -193,6 +195,8 @@ def complete(payload):
         payload["model"] = names[0]
     if config["provider"] == "LM Studio":
         payload.setdefault("reasoning_effort", "none")
+    if config["route"] == "direct":
+        models.compact_research(payload.get("messages") or [])
     return models.request(config, "/chat/completions", payload)
 
 

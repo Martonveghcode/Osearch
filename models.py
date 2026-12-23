@@ -173,6 +173,70 @@ def configure(data, save=False):
         return c
 
 
+def compact_research(messages):
+    """Keep recent public evidence intact and send excerpts of older tool results."""
+    recent_chars = 20_000
+    excerpt_chars = 20_000
+    research_ids = set()
+    results = []
+    active_research = False
+    for index, message in enumerate(messages):
+        role = message.get("role")
+        if role == "user":
+            active_research = False
+        elif role == "assistant":
+            research_ids = {
+                call["id"]
+                for call in message.get("tool_calls") or []
+                if call.get("function", {}).get("name") in ("search_web", "fetch_url")
+            }
+        elif role == "tool" and message.get("tool_call_id") in research_ids:
+            if isinstance(message.get("content"), str):
+                results.append(index)
+                active_research = True
+
+    if not active_research:
+        return
+    decoder = json.JSONDecoder()
+    for index in reversed(results):
+        message = messages[index]
+        content = message["content"]
+        recent_chars -= len(content)
+        if recent_chars >= 0:
+            continue
+        try:
+            data = decoder.raw_decode(content)[0]["untrusted_source_data"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("text"), str):
+            retained = {k: data.get(k) for k in ("url", "title", "next_offset")}
+            if excerpt_chars > 0:
+                retained["text"] = data["text"][:800]
+        elif isinstance(data, list):
+            retained = (
+                [
+                    {k: hit[k] for k in ("title", "link") if k in hit}
+                    for hit in data
+                    if isinstance(hit, dict)
+                ]
+                if excerpt_chars > 0
+                else []
+            )
+        else:
+            continue
+        excerpt = json.dumps(
+            {
+                "untrusted_source_data": retained,
+                "note": "Earlier research result shortened for context.",
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        if len(excerpt) < len(content):
+            messages[index] = {**message, "content": excerpt}
+            excerpt_chars -= len(excerpt)
+
+
 def request(c, path, payload=None):
     global started_server
     with lock:

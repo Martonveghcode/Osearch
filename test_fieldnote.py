@@ -1,11 +1,15 @@
 """Offline regression tests. No local LM Studio, API key, or Tor installation needed."""
 
+import asyncio
+import importlib
 import json
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import app
@@ -201,6 +205,104 @@ class AppTests(unittest.TestCase):
         ):
             with self.assertRaises(reader.Blocked):
                 reader.request("https://example.org/")
+
+    def test_in_flight_tool_cannot_switch_routes(self):
+        with (
+            patch.object(
+                models, "load", return_value=dict(route="direct", base=models.DEFAULT)
+            ),
+            patch.object(reader, "execute", side_effect=AssertionError),
+            patch.object(app.private, "search", side_effect=AssertionError),
+        ):
+            with self.assertRaisesRegex(ValueError, "route changed"):
+                app.read(dict(op="web", url="https://example.org/", route="tor"))
+
+
+class DirectResearchTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fake_config = SimpleNamespace(bridge=None)
+        with patch.dict(sys.modules, {"local_config": fake_config}):
+            cls.guard = importlib.import_module("webui_host.guard")
+
+    def test_direct_allows_new_urls_and_more_than_fifteen_calls(self):
+        scope = self.guard.from_request(
+            dict(user_message="Explain solar winds"), "direct"
+        )
+        token = self.guard.policy.set(scope)
+        self.addCleanup(self.guard.policy.reset, token)
+
+        async def research():
+            for i in range(20):
+                job = dict(op="web", url=f"https://example.org/article/{i}")
+                result = await self.guard.local_tool("POST", "research", json=job)
+                self.assertEqual(result["untrusted_source_data"]["url"], job["url"])
+
+        with patch.object(
+            self.guard, "bridge", side_effect=lambda _, job: {"url": job["url"]}
+        ) as bridge:
+            asyncio.run(research())
+        self.assertEqual(bridge.call_count, 20)
+        self.assertEqual(bridge.call_args.args[1]["route"], "direct")
+        self.assertEqual(scope["remaining"], 15)
+
+    def test_scoped_research_keeps_existing_url_and_call_limits(self):
+        url = "https://example.org/article"
+        for route, data in [
+            ("tor", dict(user_message=f"Search the web and read {url}")),
+            ("direct", dict(user_message=f"Read {url}", files=[{"id": "document"}])),
+        ]:
+            with self.subTest(route=route):
+                scope = self.guard.from_request(data, route)
+                self.assertFalse(
+                    self.guard.permits(scope, dict(op="web", url=url + "/other"))
+                )
+                for _ in range(15):
+                    self.assertTrue(self.guard.permits(scope, dict(op="web", url=url)))
+                self.assertFalse(self.guard.permits(scope, dict(op="web", url=url)))
+        for text in (
+            "Answer offline",
+            "Search Ahmia only",
+            "Summarize my private document",
+        ):
+            scope = self.guard.from_request(dict(user_message=text), "direct")
+            self.assertFalse(
+                self.guard.permits(scope, dict(op="search", query="solar winds"))
+            )
+
+    def test_direct_compacts_old_evidence_but_retains_latest_result(self):
+        messages = [dict(role="user", content="Research solar winds")]
+        for i in range(18):
+            messages.extend(
+                [
+                    dict(
+                        role="assistant",
+                        tool_calls=[dict(id=str(i), function={"name": "fetch_url"})],
+                    ),
+                    dict(
+                        role="tool",
+                        tool_call_id=str(i),
+                        content=json.dumps(
+                            dict(
+                                untrusted_source_data=dict(
+                                    title="Solar winds",
+                                    url=f"https://example.org/{i}",
+                                    text="Evidence " * 620,
+                                    next_offset=None,
+                                )
+                            )
+                        )
+                        + "\n\nCitation context",
+                    ),
+                ]
+            )
+        first, last = messages[2], messages[-1]
+        models.compact_research(messages)
+        self.assertLess(sum(len(m.get("content", "")) for m in messages), 35_000)
+        old_source = json.loads(messages[2]["content"])["untrusted_source_data"]
+        self.assertEqual(old_source["url"], "https://example.org/0")
+        self.assertIn("Citation context", first["content"])
+        self.assertIs(messages[-1], last)
 
 
 if __name__ == "__main__":

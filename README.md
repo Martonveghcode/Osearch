@@ -49,12 +49,14 @@ Fieldnote calls `POST /chat/completions`. It uses `GET /models` only for discove
 
 | Mode | Retrieval | Model |
 | --- | --- | --- |
-| Direct (default) | Searches DuckDuckGo, Mwmbl and English Wikipedia in parallel. Public sites see your IP. Onion tools still require Tor and a local model. | Local or remote for the public web |
+| Direct (default) | Searches DuckDuckGo, Mwmbl and English Wikipedia in parallel and reads public pages the model chooses. Public sites see your IP. Onion tools still require Tor and a local model. | Local or remote for the public web |
 | Tor | Public searches and page reads use Tor with remote DNS. | Loopback only |
 | Onion only | Searches Ahmia or reads v3 onion URLs over Tor. Blocks ordinary web research. | Loopback only |
 | Off | Blocks the research tools. | Local or remote |
 
 **Set up Tor** downloads the Windows Tor Expert Bundle directly from the Tor Project and checks its SHA-256 before extraction. No search terms accompany this download. Tor starts on the first private request. Failed private searches never retry over Direct.
+
+Direct public research has no fixed tool-call count. Older results are shortened in requests to the model as evidence accumulates. The chat keeps the full tool results. The model's configured context length still determines how much it can process at once. For longer local research sessions, set the context length in your model server to 32K if the model and hardware support it.
 
 Tor covers the reader's requests. It does not cover browser navigation, links you open yourself, or model traffic. Use Tor Browser to visit a private source. Open WebUI can send conversation history, attachments and retrieved content to the selected model. Start a new chat before changing to a remote provider. A local model server can also log or forward requests.
 

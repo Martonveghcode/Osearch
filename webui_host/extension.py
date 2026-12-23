@@ -2,7 +2,6 @@
 
 import asyncio
 from pathlib import Path
-import requests
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse, FileResponse
 from open_webui.models.config import Config
@@ -12,7 +11,7 @@ from open_webui.routers.tools import create_new_tools
 from open_webui.routers.openai import clear_models_cache
 from open_webui.utils.auth import get_admin_user
 from open_webui.internal.db import get_async_session
-from local_config import BRIDGE, TOKEN, MODEL, STOP
+from local_config import MODEL, STOP, bridge
 import profiles
 
 ASSETS = Path(__file__).resolve().parents[1] / "static"
@@ -89,20 +88,6 @@ async def controls():
         media_type="text/javascript",
         headers={"Cache-Control": "no-store"},
     )
-
-
-def bridge(action, data):
-    with requests.Session() as session:
-        session.trust_env = False
-        r = session.post(
-            BRIDGE + "/" + action,
-            headers={"Authorization": "Bearer " + TOKEN},
-            json=data,
-            timeout=(3, 150),
-            allow_redirects=False,
-        )
-        r.raise_for_status()
-        return r.json()
 
 
 @router.post("/fieldnote/{action}")
